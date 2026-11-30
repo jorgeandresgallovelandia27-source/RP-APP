@@ -1,0 +1,15 @@
+package com.royalprestige.agendamiento.model.enums;
+
+public enum RangoUsuario {
+    EXPERTO_INICIAL,
+    EXPERTO_SENIOR,
+    DISTRIBUIDOR_JUNIOR,
+    DISTRIBUIDOR_NIVEL_3,
+    DISTRIBUIDOR_NIVEL_2,
+    DISTRIBUIDOR_NIVEL_1,
+    BLUE_NETWORK,
+    ROYAL_NETWORK,
+    PREMIER_NETWORK_LEADER_DT,
+    MASTER_NETWORK_LEADER,
+    ELITE_NETWORK_LEADER
+}

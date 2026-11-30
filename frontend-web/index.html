@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Royal Prestige | Sistema de Agendamiento de Demostraciones</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- PANTALLA DE LOGIN -->
+  <section id="loginView" class="login-wrapper">
+    <div class="login-card">
+      <div class="brand-emblem">RP</div>
+      <h1 class="brand-title">ROYAL PRESTIGE</h1>
+      <p class="brand-subtitle">Plataforma de Gestión y Agendamiento de Demostraciones</p>
+      <form id="loginForm" class="form-stack">
+        <div class="field">
+          <label for="loginUsuario">Usuario o correo electrónico</label>
+          <input type="text" id="loginUsuario" placeholder="Ej. administrador o carlos" required />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Contraseña</label>
+          <input type="password" id="loginPassword" placeholder="••••" required />
+        </div>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button type="submit" class="btn-primary">Ingresar al Sistema</button>
+      </form>
+      <div class="login-hint">
+        <span>Acceso inicial: <strong>administrador</strong> / <strong>1234</strong></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-emblem small">RP</div>
+        <div>
+          <div class="sidebar-title">ROYAL PRESTIGE</div>
+          <div id="sidebarDist" class="sidebar-sub">Distribución</div>
+        </div>
+      </div>
+
+      <div class="user-badge-box">
+        <div id="userNombre" class="user-name">Usuario</div>
+        <div class="user-tags">
+          <span id="userRolBadge" class="badge badge-gold">ROL</span>
+          <span id="userRangoBadge" class="badge badge-outline">RANGO</span>
+        </div>
+      </div>
+
+      <nav id="sidebarNav" class="nav-menu"></nav>
+
+      <div class="sidebar-footer">
+        <button id="btnLogout" class="btn-outline-light">Cerrar Sesión</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="viewTitle">Panel Principal</h2>
+          <p id="viewSubtitle" class="muted">Gestión de bloques de 4 horas y proximidad OpenStreetMap</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="btnNuevaCitaGlobal" class="btn-gold">+ Agendar Demostración (4h)</button>
+        </div>
+      </header>
+
+      <div id="mainContainer" class="content-body"></div>
+    </main>
+  </div>
+
+  <!-- MODAL GENÉRICO -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalTitle">Título</h3>
+        <button id="modalClose" class="modal-close">&times;</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
