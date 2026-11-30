@@ -14,7 +14,7 @@ import java.util.List;
 public class OrdenCitaService {
 
     private final OrdenCitaRepository citaRepo;
-    private final BarrioRepository barrioRepo;
+    private final BarrioService barrioService;
     private final UsuarioRepository usuarioRepo;
     private final RegistroRechazoRepository rechazoRepo;
     private final HorarioService horarioService;
@@ -22,13 +22,13 @@ public class OrdenCitaService {
 
     public OrdenCitaService(
             OrdenCitaRepository citaRepo,
-            BarrioRepository barrioRepo,
+            BarrioService barrioService,
             UsuarioRepository usuarioRepo,
             RegistroRechazoRepository rechazoRepo,
             HorarioService horarioService,
             GestorAsignacionService gestorAsignacion) {
         this.citaRepo = citaRepo;
-        this.barrioRepo = barrioRepo;
+        this.barrioService = barrioService;
         this.usuarioRepo = usuarioRepo;
         this.rechazoRepo = rechazoRepo;
         this.horarioService = horarioService;
@@ -39,8 +39,11 @@ public class OrdenCitaService {
     public OrdenCita agendarCita(Integer idUsuarioActual, CrearCitaRequest req) {
         Usuario usuario = usuarioRepo.findById(idUsuarioActual)
             .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
-        Barrio barrio = barrioRepo.findById(req.idBarrioCliente())
-            .orElseThrow(() -> new IllegalArgumentException("Barrio no encontrado"));
+
+        Barrio barrio = barrioService.resolverOCrear(
+            req.idBarrioCliente(), req.nombreBarrioCliente(), req.ciudadCliente(),
+            req.zonaCliente(), req.latitudCliente(), req.longitudCliente()
+        );
 
         DatosCliente cliente = new DatosCliente();
         cliente.setNombreCliente(req.nombreCliente());
@@ -168,7 +171,6 @@ public class OrdenCitaService {
             cita.setEstadoCita(EstadoCita.ASIGNADA);
             horarioService.reservarBloque(siguiente.experto(), cita, cita.getFechaCita(), cita.getHoraCita(), cita.getDuracionEstimadaHoras());
         } catch (IllegalStateException ignored) {
-            // Queda en RECHAZADA_EN_REASIGNACION si no hay más expertos disponibles
         }
         return citaRepo.save(cita);
     }

@@ -55,7 +55,6 @@ public class DataInitializer implements CommandLineRunner {
         Barrio usaquen = crearBarrio("Santa Bárbara", "Bogotá", "Usaquén", "4.70222000", "-74.04194000");
         Barrio suba = crearBarrio("Colina Campestre", "Bogotá", "Suba", "4.73277000", "-74.06527000");
 
-        // 1. Distribuidor Principal
         Usuario admin = new Usuario();
         admin.setDistribucion(dist);
         admin.setNombreCompleto("Administrador Principal");
@@ -68,14 +67,15 @@ public class DataInitializer implements CommandLineRunner {
         admin.setEsPrincipal(true);
         admin.setCodigoUsuario("DIST-001");
         admin.setBarrioBase(chapinero);
+        admin.setDireccionBase("Calle 100 # 15-20, Bogotá");
+        admin.setLatitudBase(chapinero.getLatitud());
+        admin.setLongitudBase(chapinero.getLongitud());
         admin = usuarioRepo.save(admin);
 
-        // 2. Expertos iniciales bajo el Distribuidor Principal
-        Usuario carlos = crearExperto(dist, admin, chapinero, "Carlos Mendoza", "carlos", "carlos@royalprestige.com", "3001112233", "EXP-205", RangoUsuario.EXPERTO_SENIOR);
-        Usuario manuel = crearExperto(dist, admin, cedritos, "Manuel Torres", "manuel", "manuel@royalprestige.com", "3004445566", "EXP-206", RangoUsuario.EXPERTO_INICIAL);
-        crearExperto(dist, admin, salitre, "Laura Gómez", "laura", "laura@royalprestige.com", "3007778899", "EXP-207", RangoUsuario.EXPERTO_SENIOR);
+        Usuario carlos = crearExperto(dist, admin, chapinero, "Carrera 13 # 63-20", "Carlos Mendoza", "carlos", "carlos@royalprestige.com", "3001112233", "EXP-205");
+        Usuario manuel = crearExperto(dist, admin, cedritos, "Calle 140 # 12-30", "Manuel Torres", "manuel", "manuel@royalprestige.com", "3004445566", "EXP-206");
+        crearExperto(dist, admin, salitre, "Avenida Esperanza # 50-10", "Laura Gómez", "laura", "laura@royalprestige.com", "3007778899", "EXP-207");
 
-        // 3. Citas iniciales para que el calendario se vea con datos desde el inicio
         crearCitaDemo(admin, carlos, usaquen, "Familia Rojas", "Carrera 15 # 118-40", LocalDate.now(), LocalTime.of(10, 0), TipoDemostracion.PERSONAL, EstadoCita.ACEPTADA);
         crearCitaDemo(admin, manuel, suba, "Familia Castro", "Calle 138 # 58-20", LocalDate.now().plusDays(1), LocalTime.of(15, 0), TipoDemostracion.COMPARTIDA, EstadoCita.ASIGNADA);
     }
@@ -90,18 +90,21 @@ public class DataInitializer implements CommandLineRunner {
         return barrioRepo.save(b);
     }
 
-    private Usuario crearExperto(Distribucion dist, Usuario jefe, Barrio barrio, String nombre, String user, String correo, String cel, String cod, RangoUsuario rango) {
+    private Usuario crearExperto(Distribucion dist, Usuario jefe, Barrio barrio, String dirBase, String nombre, String user, String correo, String cel, String cod) {
         Usuario u = new Usuario();
         u.setDistribucion(dist);
         u.setJefe(jefe);
         u.setBarrioBase(barrio);
+        u.setDireccionBase(dirBase);
+        u.setLatitudBase(barrio.getLatitud());
+        u.setLongitudBase(barrio.getLongitud());
         u.setNombreCompleto(nombre);
         u.setUsername(user);
         u.setCorreo(correo);
         u.setCelular(cel);
         u.setPasswordHash(passwordEncoder.encode("1234"));
         u.setRol(RolUsuario.EXPERTO);
-        u.setRango(rango);
+        u.setRango(RangoUsuario.EXPERTO);
         u.setEsPrincipal(false);
         u.setCodigoUsuario(cod);
         u = usuarioRepo.save(u);

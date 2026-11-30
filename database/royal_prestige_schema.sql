@@ -1,12 +1,3 @@
--- ============================================================================
--- Base de Datos MySQL - Sistema Web de Agendamiento Royal Prestige
--- Incluye soporte para:
---   * Roles variables y sistema de ascensos (Experto -> Distribuidor)
---   * Jerarquía por creador (cada Distribuidor gestiona sus propios Expertos)
---   * Bloques de 4 horas con validación de cruces
---   * Geolocalización para OpenStreetMap (OSRM)
--- ============================================================================
-
 CREATE DATABASE IF NOT EXISTS royal_prestige_db
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -37,6 +28,9 @@ CREATE TABLE usuario (
     id_distribucion INT NOT NULL,
     id_jefe INT NULL,
     id_barrio_base INT NULL,
+    direccion_base VARCHAR(255) NULL,
+    latitud_base DECIMAL(10, 8) NULL,
+    longitud_base DECIMAL(11, 8) NULL,
     nombre_completo VARCHAR(150) NOT NULL,
     username VARCHAR(80) NOT NULL UNIQUE,
     correo VARCHAR(150) NOT NULL UNIQUE,
@@ -44,8 +38,7 @@ CREATE TABLE usuario (
     password_hash VARCHAR(255) NOT NULL,
     rol ENUM('DISTRIBUIDOR', 'EXPERTO') NOT NULL,
     rango ENUM(
-        'EXPERTO_INICIAL',
-        'EXPERTO_SENIOR',
+        'EXPERTO',
         'DISTRIBUIDOR_JUNIOR',
         'DISTRIBUIDOR_NIVEL_3',
         'DISTRIBUIDOR_NIVEL_2',
@@ -55,7 +48,7 @@ CREATE TABLE usuario (
         'PREMIER_NETWORK_LEADER_DT',
         'MASTER_NETWORK_LEADER',
         'ELITE_NETWORK_LEADER'
-    ) NOT NULL DEFAULT 'EXPERTO_INICIAL',
+    ) NOT NULL DEFAULT 'EXPERTO',
     es_principal BOOLEAN NOT NULL DEFAULT FALSE,
     codigo_usuario VARCHAR(50) NOT NULL UNIQUE,
     activo BOOLEAN NOT NULL DEFAULT TRUE,

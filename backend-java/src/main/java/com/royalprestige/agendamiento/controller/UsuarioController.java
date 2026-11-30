@@ -6,8 +6,8 @@ import com.royalprestige.agendamiento.model.entity.Barrio;
 import com.royalprestige.agendamiento.model.entity.Usuario;
 import com.royalprestige.agendamiento.model.enums.RangoUsuario;
 import com.royalprestige.agendamiento.model.enums.RolUsuario;
-import com.royalprestige.agendamiento.repository.BarrioRepository;
 import com.royalprestige.agendamiento.repository.UsuarioRepository;
+import com.royalprestige.agendamiento.service.BarrioService;
 import com.royalprestige.agendamiento.service.HorarioService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
@@ -21,17 +21,17 @@ import java.util.UUID;
 public class UsuarioController {
 
     private final UsuarioRepository usuarioRepo;
-    private final BarrioRepository barrioRepo;
+    private final BarrioService barrioService;
     private final PasswordEncoder passwordEncoder;
     private final HorarioService horarioService;
 
     public UsuarioController(
             UsuarioRepository usuarioRepo,
-            BarrioRepository barrioRepo,
+            BarrioService barrioService,
             PasswordEncoder passwordEncoder,
             HorarioService horarioService) {
         this.usuarioRepo = usuarioRepo;
-        this.barrioRepo = barrioRepo;
+        this.barrioService = barrioService;
         this.passwordEncoder = passwordEncoder;
         this.horarioService = horarioService;
     }
@@ -65,13 +65,17 @@ public class UsuarioController {
             throw new IllegalArgumentException("Ese nombre de usuario ya existe.");
         }
 
-        Barrio barrio = barrioRepo.findById(req.idBarrioBase())
-            .orElseThrow(() -> new IllegalArgumentException("Barrio base no encontrado."));
+        Barrio barrio = barrioService.resolverOCrear(
+            req.idBarrioBase(), req.nombreBarrio(), req.ciudad(), req.zona(), req.latitud(), req.longitud()
+        );
 
         Usuario nuevo = new Usuario();
         nuevo.setDistribucion(creador.getDistribucion());
-        nuevo.setJefe(creador); // Queda a nombre del distribuidor que lo creó
+        nuevo.setJefe(creador);
         nuevo.setBarrioBase(barrio);
+        nuevo.setDireccionBase(req.direccionBase() != null ? req.direccionBase().trim() : barrio.getNombreBarrio());
+        nuevo.setLatitudBase(req.latitud() != null ? req.latitud() : barrio.getLatitud());
+        nuevo.setLongitudBase(req.longitud() != null ? req.longitud() : barrio.getLongitud());
         nuevo.setNombreCompleto(req.nombreCompleto().trim());
         nuevo.setUsername(req.username().trim());
         nuevo.setCorreo(req.correo().trim());
@@ -79,7 +83,7 @@ public class UsuarioController {
         nuevo.setPasswordHash(passwordEncoder.encode(req.password()));
         nuevo.setRol(req.rol());
         nuevo.setRango(req.rango() != null ? req.rango() :
-            (req.rol() == RolUsuario.EXPERTO ? RangoUsuario.EXPERTO_INICIAL : RangoUsuario.DISTRIBUIDOR_JUNIOR));
+            (req.rol() == RolUsuario.EXPERTO ? RangoUsuario.EXPERTO : RangoUsuario.DISTRIBUIDOR_JUNIOR));
         nuevo.setEsPrincipal(false);
         nuevo.setActivo(true);
         nuevo.setCodigoUsuario((req.rol() == RolUsuario.EXPERTO ? "EXP-" : "DIST-")

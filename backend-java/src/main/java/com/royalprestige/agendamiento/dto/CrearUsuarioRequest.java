@@ -4,6 +4,7 @@ import com.royalprestige.agendamiento.model.enums.RangoUsuario;
 import com.royalprestige.agendamiento.model.enums.RolUsuario;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 
 public record CrearUsuarioRequest(
     @NotBlank String nombreCompleto,
@@ -13,5 +14,11 @@ public record CrearUsuarioRequest(
     @NotBlank String password,
     @NotNull RolUsuario rol,
     RangoUsuario rango,
-    @NotNull Integer idBarrioBase
+    Integer idBarrioBase,
+    String direccionBase,
+    String nombreBarrio,
+    String ciudad,
+    String zona,
+    BigDecimal latitud,
+    BigDecimal longitud
 ) {}

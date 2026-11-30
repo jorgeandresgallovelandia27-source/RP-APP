@@ -28,7 +28,10 @@ public record CrearCitaRequest(
     @NotBlank String direccionCliente,
     @NotBlank String celularCliente,
     String telefonoFijoCliente,
-    @NotNull Integer idBarrioCliente,
+    Integer idBarrioCliente,
+    String nombreBarrioCliente,
+    String ciudadCliente,
+    String zonaCliente,
     BigDecimal latitudCliente,
     BigDecimal longitudCliente
 ) {}

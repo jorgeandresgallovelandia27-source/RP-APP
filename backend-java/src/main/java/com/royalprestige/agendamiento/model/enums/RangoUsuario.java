@@ -1,8 +1,7 @@
 package com.royalprestige.agendamiento.model.enums;
 
 public enum RangoUsuario {
-    EXPERTO_INICIAL,
-    EXPERTO_SENIOR,
+    EXPERTO,
     DISTRIBUIDOR_JUNIOR,
     DISTRIBUIDOR_NIVEL_3,
     DISTRIBUIDOR_NIVEL_2,

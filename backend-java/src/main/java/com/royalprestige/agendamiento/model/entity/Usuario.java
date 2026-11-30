@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.royalprestige.agendamiento.model.enums.RangoUsuario;
 import com.royalprestige.agendamiento.model.enums.RolUsuario;
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "usuario")
@@ -25,6 +26,15 @@ public class Usuario {
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "id_barrio_base")
     private Barrio barrioBase;
+
+    @Column(name = "direccion_base", length = 255)
+    private String direccionBase;
+
+    @Column(name = "latitud_base", precision = 10, scale = 8)
+    private BigDecimal latitudBase;
+
+    @Column(name = "longitud_base", precision = 11, scale = 8)
+    private BigDecimal longitudBase;
 
     @Column(name = "nombre_completo", nullable = false, length = 150)
     private String nombreCompleto;
@@ -48,7 +58,7 @@ public class Usuario {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "rango", nullable = false)
-    private RangoUsuario rango = RangoUsuario.EXPERTO_INICIAL;
+    private RangoUsuario rango = RangoUsuario.EXPERTO;
 
     @Column(name = "es_principal", nullable = false)
     private Boolean esPrincipal = false;
@@ -67,6 +77,12 @@ public class Usuario {
     public void setJefe(Usuario jefe) { this.jefe = jefe; }
     public Barrio getBarrioBase() { return barrioBase; }
     public void setBarrioBase(Barrio barrioBase) { this.barrioBase = barrioBase; }
+    public String getDireccionBase() { return direccionBase; }
+    public void setDireccionBase(String direccionBase) { this.direccionBase = direccionBase; }
+    public BigDecimal getLatitudBase() { return latitudBase; }
+    public void setLatitudBase(BigDecimal latitudBase) { this.latitudBase = latitudBase; }
+    public BigDecimal getLongitudBase() { return longitudBase; }
+    public void setLongitudBase(BigDecimal longitudBase) { this.longitudBase = longitudBase; }
     public String getNombreCompleto() { return nombreCompleto; }
     public void setNombreCompleto(String nombreCompleto) { this.nombreCompleto = nombreCompleto; }
     public String getUsername() { return username; }
@@ -89,12 +105,8 @@ public class Usuario {
     public void setActivo(Boolean activo) { this.activo = activo; }
 
     @Transient
-    public Integer getIdJefe() {
-        return jefe != null ? jefe.getIdUsuario() : null;
-    }
+    public Integer getIdJefe() { return jefe != null ? jefe.getIdUsuario() : null; }
 
     @Transient
-    public String getNombreJefe() {
-        return jefe != null ? jefe.getNombreCompleto() : null;
-    }
+    public String getNombreJefe() { return jefe != null ? jefe.getNombreCompleto() : null; }
 }

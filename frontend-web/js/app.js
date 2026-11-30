@@ -4,19 +4,69 @@ let state = {
   user: JSON.parse(localStorage.getItem("rp_user") || "null"),
   barrios: [],
   equipo: [],
-  expertTabs: [], // Pestañas de horarios de expertos abiertas por el distribuidor
+  expertTabs: [],
   activeView: "agenda",
   weekOffset: 0
 };
 
-const RANGOS_EXPERTO = ["EXPERTO_INICIAL", "EXPERTO_SENIOR"];
-const RANGOS_DISTRIBUIDOR = [
-  "DISTRIBUIDOR_JUNIOR", "DISTRIBUIDOR_NIVEL_3", "DISTRIBUIDOR_NIVEL_2",
-  "DISTRIBUIDOR_NIVEL_1", "BLUE_NETWORK", "ROYAL_NETWORK",
-  "PREMIER_NETWORK_LEADER_DT", "MASTER_NETWORK_LEADER", "ELITE_NETWORK_LEADER"
+// Catálogo unificado de niveles (Rol + Rango) con nombres limpios para el usuario
+const NIVELES_CARRERA = [
+  { key: "EXPERTO|EXPERTO", rol: "EXPERTO", rango: "EXPERTO", label: "Experto" },
+  { key: "DISTRIBUIDOR|DISTRIBUIDOR_JUNIOR", rol: "DISTRIBUIDOR", rango: "DISTRIBUIDOR_JUNIOR", label: "Distribuidor Junior" },
+  { key: "DISTRIBUIDOR|DISTRIBUIDOR_NIVEL_3", rol: "DISTRIBUIDOR", rango: "DISTRIBUIDOR_NIVEL_3", label: "Distribuidor Nivel 3" },
+  { key: "DISTRIBUIDOR|DISTRIBUIDOR_NIVEL_2", rol: "DISTRIBUIDOR", rango: "DISTRIBUIDOR_NIVEL_2", label: "Distribuidor Nivel 2" },
+  { key: "DISTRIBUIDOR|DISTRIBUIDOR_NIVEL_1", rol: "DISTRIBUIDOR", rango: "DISTRIBUIDOR_NIVEL_1", label: "Distribuidor Nivel 1" },
+  { key: "DISTRIBUIDOR|BLUE_NETWORK", rol: "DISTRIBUIDOR", rango: "BLUE_NETWORK", label: "Distribuidor Blue Network" },
+  { key: "DISTRIBUIDOR|ROYAL_NETWORK", rol: "DISTRIBUIDOR", rango: "ROYAL_NETWORK", label: "Distribuidor Royal Network" },
+  { key: "DISTRIBUIDOR|PREMIER_NETWORK_LEADER_DT", rol: "DISTRIBUIDOR", rango: "PREMIER_NETWORK_LEADER_DT", label: "Premier Network Leader" },
+  { key: "DISTRIBUIDOR|MASTER_NETWORK_LEADER", rol: "DISTRIBUIDOR", rango: "MASTER_NETWORK_LEADER", label: "Master Network Leader" },
+  { key: "DISTRIBUIDOR|ELITE_NETWORK_LEADER", rol: "DISTRIBUIDOR", rango: "ELITE_NETWORK_LEADER", label: "Elite Network Leader" }
 ];
 
-// ---- UTILIDADES HTTP ----
+const ETIQUETAS_LIMPIAS = {
+  // Roles y rangos
+  DISTRIBUIDOR: "Distribuidor",
+  EXPERTO: "Experto",
+  EXPERTO_INICIAL: "Experto",
+  EXPERTO_SENIOR: "Experto",
+  DISTRIBUIDOR_JUNIOR: "Distribuidor Junior",
+  DISTRIBUIDOR_NIVEL_3: "Distribuidor Nivel 3",
+  DISTRIBUIDOR_NIVEL_2: "Distribuidor Nivel 2",
+  DISTRIBUIDOR_NIVEL_1: "Distribuidor Nivel 1",
+  BLUE_NETWORK: "Distribuidor Blue Network",
+  ROYAL_NETWORK: "Distribuidor Royal Network",
+  PREMIER_NETWORK_LEADER_DT: "Premier Network Leader",
+  MASTER_NETWORK_LEADER: "Master Network Leader",
+  ELITE_NETWORK_LEADER: "Elite Network Leader",
+  // Estados de cita
+  PENDIENTE_ASIGNACION: "Pendiente de asignación",
+  ASIGNADA: "Asignada",
+  ACEPTADA: "Aceptada",
+  RECHAZADA_EN_REASIGNACION: "En reasignación",
+  REALIZADA: "Realizada",
+  CANCELADA: "Cancelada",
+  // Tipos de demostración
+  PERSONAL: "Personal",
+  COMPARTIDA: "Compartida",
+  ENTRENAMIENTO: "Entrenamiento",
+  // Motivos de rechazo
+  UBICACION_LEJANA: "Ubicación lejana",
+  MOTIVOS_PERSONALES: "Motivos personales",
+  OTRA: "Otro motivo",
+  // Códigos de resultado
+  COD_72: "Código 72",
+  COD_47: "Código 47",
+  NP: "No presentó (NP)",
+  PC: "Por confirmar (PC)",
+  PD: "Pendiente (PD)",
+  CC: "Cerrada con compra (CC)"
+};
+
+function textoLimpio(valor) {
+  if (!valor) return "";
+  return ETIQUETAS_LIMPIAS[valor] || String(valor).replace(/_/g, " ");
+}
+
 async function apiFetch(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
@@ -32,9 +82,22 @@ async function apiFetch(path, options = {}) {
   return data;
 }
 
-function formatDateISO(d) {
-  return d.toISOString().split("T")[0];
-}
+window.copiarTexto = async (texto, btnEl) => {
+  try {
+    await navigator.clipboard.writeText(texto);
+    if (btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.textContent = "✔ Copiado";
+      setTimeout(() => (btnEl.textContent = orig), 1800);
+    } else {
+      alert("Ubicación copiada al portapapeles.");
+    }
+  } catch {
+    prompt("Copia esta ubicación:", texto);
+  }
+};
+
+function formatDateISO(d) { return d.toISOString().split("T")[0]; }
 
 function getWeekDates(offset = 0) {
   const now = new Date();
@@ -49,16 +112,132 @@ function getWeekDates(offset = 0) {
   });
 }
 
-// ---- INICIALIZACIÓN Y LOGIN ----
+// ---- SELECTOR UNIFICADO OPENSTREETMAP (NOMINATIM + LEAFLET + COPIAR) ----
+const mapInstances = {};
+
+function renderOsmPickerHtml(prefix, labelTitulo = "Dirección en mapa") {
+  return `
+    <div class="field full" style="background:#F8FAFC;padding:14px;border-radius:12px;border:1px solid var(--border);">
+      <label>${labelTitulo}</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input id="${prefix}Dir" style="flex:1;min-width:220px;" required placeholder="Ej. Calle 85 # 15-20, Bogotá (o mueve el marcador)" />
+        <button type="button" class="btn-gold" onclick="buscarDireccionOSM('${prefix}')">Buscar en mapa</button>
+        <button type="button" class="btn-outline" onclick="copiarUbicacionPicker('${prefix}', this)">Copiar ubicación</button>
+      </div>
+      <div class="form-grid" style="margin-top:10px;">
+        <div class="field"><label>Barrio o Sector</label><input id="${prefix}Barrio" required placeholder="Se completa automático o escríbelo" /></div>
+        <div class="field"><label>Ciudad</label><input id="${prefix}Ciudad" required value="Bogotá" /></div>
+      </div>
+      <input type="hidden" id="${prefix}Lat" value="4.6533" />
+      <input type="hidden" id="${prefix}Lon" value="-74.0836" />
+      <div id="${prefix}Map" style="height:220px;border-radius:10px;border:1px solid var(--border);margin-top:10px;"></div>
+      <small id="${prefix}CoordsLabel" class="muted" style="margin-top:6px;">Haz clic en el mapa o arrastra el marcador azul para ajustar el punto exacto.</small>
+    </div>
+  `;
+}
+
+function initOsmPicker(prefix, lat = 4.6533, lon = -74.0836) {
+  setTimeout(() => {
+    const el = document.getElementById(`${prefix}Map`);
+    if (!el || typeof L === "undefined") return;
+    if (mapInstances[prefix]) mapInstances[prefix].remove();
+
+    const map = L.map(`${prefix}Map`).setView([lat, lon], 14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    const marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+    const updatePoint = async (newLat, newLon, reverse = true) => {
+      document.getElementById(`${prefix}Lat`).value = newLat.toFixed(8);
+      document.getElementById(`${prefix}Lon`).value = newLon.toFixed(8);
+      document.getElementById(`${prefix}CoordsLabel`).textContent =
+        `Coordenadas seleccionadas: ${newLat.toFixed(5)}, ${newLon.toFixed(5)}`;
+      if (reverse) {
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${newLat}&lon=${newLon}&addressdetails=1`);
+          const data = await r.json();
+          if (data?.address) {
+            const addr = data.address;
+            const barrio = addr.suburb || addr.neighbourhood || addr.quarter || addr.city_district || "Zona Centro";
+            const ciudad = addr.city || addr.town || addr.state || "Bogotá";
+            if (!document.getElementById(`${prefix}Dir`).value.trim()) {
+              document.getElementById(`${prefix}Dir`).value = data.display_name.split(",").slice(0, 3).join(", ");
+            }
+            document.getElementById(`${prefix}Barrio`).value = barrio;
+            document.getElementById(`${prefix}Ciudad`).value = ciudad;
+          }
+        } catch {}
+      }
+    };
+
+    marker.on("dragend", () => {
+      const pos = marker.getLatLng();
+      updatePoint(pos.lat, pos.lng, true);
+    });
+    map.on("click", (e) => {
+      marker.setLatLng(e.latlng);
+      updatePoint(e.latlng.lat, e.latlng.lng, true);
+    });
+
+    mapInstances[prefix] = map;
+    mapInstances[prefix + "_marker"] = marker;
+  }, 150);
+}
+
+window.buscarDireccionOSM = async (prefix) => {
+  const q = document.getElementById(`${prefix}Dir`).value.trim();
+  const ciudad = document.getElementById(`${prefix}Ciudad`).value.trim();
+  if (!q) return alert("Escribe una dirección para buscarla en el mapa.");
+  const query = encodeURIComponent(`${q}, ${ciudad}`);
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&q=${query}`);
+    const list = await res.json();
+    if (!list || list.length === 0) {
+      return alert("No se encontró esa dirección exacta. Puedes mover el marcador manualmente en el mapa.");
+    }
+    const item = list[0];
+    const lat = parseFloat(item.lat);
+    const lon = parseFloat(item.lon);
+    document.getElementById(`${prefix}Lat`).value = lat.toFixed(8);
+    document.getElementById(`${prefix}Lon`).value = lon.toFixed(8);
+    const addr = item.address || {};
+    document.getElementById(`${prefix}Barrio`).value =
+      addr.suburb || addr.neighbourhood || addr.quarter || addr.city_district || "Zona General";
+    if (addr.city || addr.town) {
+      document.getElementById(`${prefix}Ciudad`).value = addr.city || addr.town;
+    }
+    document.getElementById(`${prefix}CoordsLabel`).textContent =
+      `Ubicado en mapa: ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+    const map = mapInstances[prefix];
+    const marker = mapInstances[prefix + "_marker"];
+    if (map && marker) {
+      map.setView([lat, lon], 16);
+      marker.setLatLng([lat, lon]);
+    }
+  } catch {
+    alert("No fue posible consultar el mapa en este momento.");
+  }
+};
+
+window.copiarUbicacionPicker = (prefix, btn) => {
+  const dir = document.getElementById(`${prefix}Dir`).value.trim();
+  const barrio = document.getElementById(`${prefix}Barrio`).value.trim();
+  const ciudad = document.getElementById(`${prefix}Ciudad`).value.trim();
+  const lat = document.getElementById(`${prefix}Lat`).value;
+  const lon = document.getElementById(`${prefix}Lon`).value;
+  const link = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+  window.copiarTexto(`${dir} (${barrio}, ${ciudad}) - ${link}`, btn);
+};
+
+// ---- LOGIN Y NAVEGACIÓN ----
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("btnLogout").addEventListener("click", logout);
   document.getElementById("modalClose").addEventListener("click", closeModal);
   document.getElementById("btnNuevaCitaGlobal").addEventListener("click", openNuevaCitaModal);
-
-  if (state.token && state.user) {
-    initApp();
-  }
+  if (state.token && state.user) initApp();
 });
 
 async function handleLogin(e) {
@@ -96,20 +275,14 @@ function logout() {
 async function initApp() {
   document.getElementById("loginView").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
-
   document.getElementById("userNombre").textContent = state.user.nombreCompleto;
-  document.getElementById("userRolBadge").textContent = state.user.rol + (state.user.esPrincipal ? " PRINCIPAL" : "");
-  document.getElementById("userRangoBadge").textContent = state.user.rango;
+  document.getElementById("userRolBadge").textContent =
+    textoLimpio(state.user.rol) + (state.user.esPrincipal ? " Principal" : "");
+  document.getElementById("userRangoBadge").textContent = textoLimpio(state.user.rango);
   document.getElementById("sidebarDist").textContent = state.user.nombreDistribucion;
-
   state.barrios = await apiFetch("/barrios");
   renderSidebar();
-
-  if (state.user.rol === "DISTRIBUIDOR") {
-    state.activeView = "equipo";
-  } else {
-    state.activeView = "agenda";
-  }
+  state.activeView = state.user.rol === "DISTRIBUIDOR" ? "equipo" : "agenda";
   renderActiveView();
 }
 
@@ -118,18 +291,13 @@ function renderSidebar() {
   const isDist = state.user.rol === "DISTRIBUIDOR";
   const items = isDist
     ? [
-        { id: "equipo", label: "👥 Mis Expertos y Horarios" },
-        { id: "rechazos", label: "🔄 Rechazos y Reasignación" },
-        { id: "ascensos", label: state.user.esPrincipal ? "⭐ Ascensos y Rangos" : "➕ Registrar Experto" }
+        { id: "equipo", label: "Mis Expertos y Horarios" },
+        { id: "rechazos", label: "Rechazos y Reasignación" },
+        { id: "ascensos", label: state.user.esPrincipal ? "Ascensos y Rangos" : "Registrar Experto" }
       ]
-    : [
-        { id: "agenda", label: "📅 Mi Calendario (4h)" }
-      ];
-
+    : [{ id: "agenda", label: "Mi Calendario (4 horas)" }];
   nav.innerHTML = items.map(it => `
-    <button class="nav-item ${state.activeView === it.id ? "active" : ""}" onclick="switchView('${it.id}')">
-      ${it.label}
-    </button>
+    <button class="nav-item ${state.activeView === it.id ? "active" : ""}" onclick="switchView('${it.id}')">${it.label}</button>
   `).join("");
 }
 
@@ -151,38 +319,34 @@ async function renderActiveView() {
     await renderVistaEquipo(container);
   } else if (state.activeView === "rechazos") {
     document.getElementById("viewTitle").textContent = "Monitor de Rechazos y Reasignación";
-    document.getElementById("viewSubtitle").textContent = "Trazabilidad de citas migradas por proximidad OpenStreetMap";
+    document.getElementById("viewSubtitle").textContent = "Trazabilidad de citas migradas por cercanía en mapa";
     await renderVistaRechazos(container);
   } else if (state.activeView === "ascensos") {
     document.getElementById("viewTitle").textContent = state.user.esPrincipal ? "Gestión de Equipo, Rangos y Ascensos" : "Registrar Nuevo Experto";
     document.getElementById("viewSubtitle").textContent = state.user.esPrincipal
-      ? "Como Distribuidor Principal puedes ascender expertos a distribuidores y modificar rangos"
+      ? "Asigna direcciones reales en mapa y gestiona ascensos de carrera"
       : "Los expertos que registres quedarán asignados a tu nombre";
     await renderVistaAscensos(container);
   }
 }
 
-// ---- VISTA CALENDARIO (EXPERTO O PESTAÑA) ----
+// ---- CALENDARIO ----
 async function renderCalendarioExperto(container, idExperto, nombreExperto, esPropio) {
   const days = getWeekDates(state.weekOffset);
   const inicio = formatDateISO(days[0]);
   const fin = formatDateISO(days[6]);
   const endpoint = esPropio ? `/citas/agenda?inicio=${inicio}&fin=${fin}` : `/citas/experto/${idExperto}/agenda?inicio=${inicio}&fin=${fin}`;
   const citas = await apiFetch(endpoint);
-
   const nombresDias = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
-  const total = citas.length;
-  const aceptadas = citas.filter(c => c.estadoCita === "ACEPTADA").length;
-  const realizadas = citas.filter(c => c.estadoCita === "REALIZADA").length;
 
   let tabsHtml = "";
   if (!esPropio && state.expertTabs.length > 0) {
     tabsHtml = `
       <div class="tabs-bar">
-        <div class="tab-chip" onclick="switchView('equipo')">← Volver a la lista</div>
+        <div class="tab-chip" onclick="switchView('equipo')">Volver a la lista</div>
         ${state.expertTabs.map(t => `
           <div class="tab-chip ${t.idUsuario === idExperto ? "active" : ""}" onclick="abrirTabExperto(${t.idUsuario}, '${t.nombreCompleto}')">
-            <span>📅 ${t.nombreCompleto}</span>
+            <span>${t.nombreCompleto}</span>
             <span class="tab-close" onclick="event.stopPropagation(); cerrarTabExperto(${t.idUsuario})">&times;</span>
           </div>
         `).join("")}
@@ -194,18 +358,18 @@ async function renderCalendarioExperto(container, idExperto, nombreExperto, esPr
     ${tabsHtml}
     <div class="kpi-row">
       <div class="kpi-card"><div class="kpi-label">Experto</div><div class="kpi-value" style="font-size:18px">${nombreExperto}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Citas de la semana</div><div class="kpi-value">${total}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Aceptadas</div><div class="kpi-value">${aceptadas}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Realizadas</div><div class="kpi-value">${realizadas}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Citas de la semana</div><div class="kpi-value">${citas.length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Aceptadas</div><div class="kpi-value">${citas.filter(c => c.estadoCita === "ACEPTADA").length}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Realizadas</div><div class="kpi-value">${citas.filter(c => c.estadoCita === "REALIZADA").length}</div></div>
     </div>
     <div class="card">
       <div class="calendar-toolbar">
         <div>
-          <button class="btn-outline" onclick="cambiarSemana(-1, ${idExperto}, '${nombreExperto}', ${esPropio})">◀ Semana anterior</button>
+          <button class="btn-outline" onclick="cambiarSemana(-1, ${idExperto}, '${nombreExperto}', ${esPropio})">Semana anterior</button>
           <button class="btn-outline" onclick="cambiarSemana(0, ${idExperto}, '${nombreExperto}', ${esPropio})">Hoy</button>
-          <button class="btn-outline" onclick="cambiarSemana(1, ${idExperto}, '${nombreExperto}', ${esPropio})">Semana siguiente ▶</button>
+          <button class="btn-outline" onclick="cambiarSemana(1, ${idExperto}, '${nombreExperto}', ${esPropio})">Semana siguiente</button>
         </div>
-        <span class="muted"><strong>${inicio}</strong> al <strong>${fin}</strong> (Bloques de 4h)</span>
+        <span class="muted"><strong>${inicio}</strong> al <strong>${fin}</strong> (Bloques de 4 horas)</span>
       </div>
       <div class="calendar-grid">
         ${days.map((d, idx) => {
@@ -221,7 +385,7 @@ async function renderCalendarioExperto(container, idExperto, nombreExperto, esPr
                     <div class="cita-time">${c.horaCita.slice(0,5)} (${c.duracionEstimadaHoras}h)</div>
                     <div><strong>${c.datosCliente.nombreCliente}</strong></div>
                     <div class="muted">${c.datosCliente.barrio.nombreBarrio}</div>
-                    <div style="margin-top:5px;"><span class="badge badge-blue">${c.estadoCita}</span></div>
+                    <div style="margin-top:5px;"><span class="badge badge-blue">${textoLimpio(c.estadoCita)}</span></div>
                   </div>
                 `).join("")}
               </div>
@@ -238,7 +402,7 @@ window.cambiarSemana = async (delta, idExp, nombre, esPropio) => {
   await renderCalendarioExperto(document.getElementById("mainContainer"), idExp, nombre, esPropio);
 };
 
-// ---- VISTA DISTRIBUIDOR: LISTA DE EXPERTOS Y PESTAÑAS DE HORARIOS ----
+// ---- LISTA DE EXPERTOS ----
 async function renderVistaEquipo(container) {
   state.equipo = await apiFetch("/usuarios/mi-equipo");
   const expertos = state.equipo.filter(u => u.rol === "EXPERTO");
@@ -246,10 +410,10 @@ async function renderVistaEquipo(container) {
   container.innerHTML = `
     ${state.expertTabs.length > 0 ? `
       <div class="tabs-bar">
-        <div class="tab-chip active">📋 Lista de Expertos</div>
+        <div class="tab-chip active">Lista de Expertos</div>
         ${state.expertTabs.map(t => `
           <div class="tab-chip" onclick="abrirTabExperto(${t.idUsuario}, '${t.nombreCompleto}')">
-            <span>📅 ${t.nombreCompleto}</span>
+            <span>${t.nombreCompleto}</span>
             <span class="tab-close" onclick="event.stopPropagation(); cerrarTabExperto(${t.idUsuario})">&times;</span>
           </div>
         `).join("")}
@@ -262,39 +426,31 @@ async function renderVistaEquipo(container) {
     </div>
     <div class="card">
       <div class="card-header">
-        <div class="card-title">Directorio de Expertos (Haz clic para abrir su horario)</div>
+        <div class="card-title">Directorio de Expertos</div>
         <button class="btn-outline" onclick="switchView('ascensos')">+ Nuevo Experto</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Usuario</th>
-              <th>Código</th>
-              <th>Rango</th>
-              <th>Barrio Base</th>
-              <th>Distribuidor Jefe</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Nombre</th><th>Usuario</th><th>Nivel</th><th>Dirección Base</th><th>Acciones</th></tr></thead>
           <tbody>
-            ${expertos.map(e => `
-              <tr>
-                <td><strong>${e.nombreCompleto}</strong></td>
-                <td>${e.username}</td>
-                <td>${e.codigoUsuario}</td>
-                <td><span class="badge badge-gold">${e.rango}</span></td>
-                <td>${e.barrioBase ? e.barrioBase.nombreBarrio : "-"}</td>
-                <td>${e.nombreJefe || "Principal"}</td>
-                <td>
-                  <button class="btn-primary" style="padding:6px 12px;font-size:12px;"
-                    onclick="abrirTabExperto(${e.idUsuario}, '${e.nombreCompleto}')">
-                    Ver Horario
-                  </button>
-                </td>
-              </tr>
-            `).join("")}
+            ${expertos.map(e => {
+              const dir = e.direccionBase || e.barrioBase?.nombreBarrio || "-";
+              const lat = e.latitudBase || e.barrioBase?.latitud || 4.65;
+              const lon = e.longitudBase || e.barrioBase?.longitud || -74.06;
+              const copyStr = `${dir} (${e.barrioBase?.nombreBarrio || ""}) - https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+              return `
+                <tr>
+                  <td><strong>${e.nombreCompleto}</strong></td>
+                  <td>${e.username}</td>
+                  <td><span class="badge badge-gold">${textoLimpio(e.rango)}</span></td>
+                  <td>${dir}</td>
+                  <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn-primary" style="padding:6px 10px;font-size:12px;" onclick="abrirTabExperto(${e.idUsuario}, '${e.nombreCompleto}')">Ver Horario</button>
+                    <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick='copiarTexto(${JSON.stringify(copyStr)}, this)'>Copiar ubicación</button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
           </tbody>
         </table>
       </div>
@@ -317,83 +473,52 @@ window.cerrarTabExperto = async (idUsuario) => {
   await renderVistaEquipo(document.getElementById("mainContainer"));
 };
 
-// ---- VISTA RECHAZOS Y REASIGNACIÓN ----
+// ---- RECHAZOS ----
 async function renderVistaRechazos(container) {
   const [pendientes, historial] = await Promise.all([
     apiFetch("/citas/rechazadas"),
     apiFetch("/citas/rechazos-historial")
   ]);
-
   container.innerHTML = `
     <div class="card">
       <div class="card-header"><div class="card-title">Citas Pendientes de Reasignación Manual (${pendientes.length})</div></div>
       ${pendientes.length === 0 ? `<p class="muted">Todas las citas rechazadas han sido reasignadas automáticamente por proximidad.</p>` : `
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Orden</th><th>Cliente</th><th>Barrio</th><th>Fecha / Hora</th></tr></thead>
-            <tbody>
-              ${pendientes.map(c => `<tr><td>#${c.numeroOrden}</td><td>${c.datosCliente.nombreCliente}</td><td>${c.datosCliente.barrio.nombreBarrio}</td><td>${c.fechaCita} ${c.horaCita}</td></tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
-      `}
+        <div class="table-wrap"><table><thead><tr><th>Orden</th><th>Cliente</th><th>Barrio</th><th>Fecha y Hora</th></tr></thead>
+          <tbody>${pendientes.map(c => `<tr><td>#${c.numeroOrden}</td><td>${c.datosCliente.nombreCliente}</td><td>${c.datosCliente.barrio.nombreBarrio}</td><td>${c.fechaCita} ${c.horaCita.slice(0,5)}</td></tr>`).join("")}</tbody>
+        </table></div>`}
     </div>
     <div class="card">
       <div class="card-header"><div class="card-title">Historial de Rechazos</div></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Orden</th><th>Experto que rechazó</th><th>Motivo</th><th>Detalle</th><th>Fecha/Hora</th></tr></thead>
-          <tbody>
-            ${historial.length === 0 ? `<tr><td colspan="5" class="muted">Sin rechazos registrados.</td></tr>` :
-              historial.map(r => `
-                <tr>
-                  <td>#${r.ordenCita.numeroOrden}</td>
-                  <td>${r.experto.nombreCompleto}</td>
-                  <td><span class="badge badge-warn">${r.motivo}</span></td>
-                  <td>${r.detalleOtroMotivo || "-"}</td>
-                  <td>${r.fechaHoraRechazo.replace("T", " ").slice(0,16)}</td>
-                </tr>
-              `).join("")}
-          </tbody>
-        </table>
-      </div>
+      <div class="table-wrap"><table><thead><tr><th>Orden</th><th>Experto</th><th>Motivo</th><th>Detalle</th><th>Fecha y Hora</th></tr></thead>
+        <tbody>${historial.length === 0 ? `<tr><td colspan="5" class="muted">Sin rechazos registrados.</td></tr>` :
+          historial.map(r => `<tr><td>#${r.ordenCita.numeroOrden}</td><td>${r.experto.nombreCompleto}</td><td><span class="badge badge-warn">${textoLimpio(r.motivo)}</span></td><td>${r.detalleOtroMotivo || "-"}</td><td>${r.fechaHoraRechazo.replace("T", " ").slice(0,16)}</td></tr>`).join("")}</tbody>
+      </table></div>
     </div>
   `;
 }
 
-// ---- VISTA ASCENSOS Y CREACIÓN DE USUARIOS ----
+// ---- ASCENSOS Y CREACIÓN DE USUARIOS (UN SOLO SELECTOR LIMPIO) ----
 async function renderVistaAscensos(container) {
   const equipo = await apiFetch("/usuarios/mi-equipo");
   const esPrincipal = state.user.esPrincipal;
+  const opcionesCreacion = esPrincipal ? NIVELES_CARRERA : [NIVELES_CARRERA[0]];
 
   container.innerHTML = `
     <div class="card">
       <div class="card-header"><div class="card-title">Registrar Nuevo Integrante</div></div>
       <form id="crearUsuarioForm" class="form-grid">
         <div class="field"><label>Nombre Completo</label><input id="uNombre" required placeholder="Ej. Manuel Pérez" /></div>
-        <div class="field"><label>Usuario (Login)</label><input id="uUser" required placeholder="Ej. manuel.perez" /></div>
-        <div class="field"><label>Correo</label><input id="uCorreo" type="email" required placeholder="manuel@royalprestige.com" /></div>
+        <div class="field"><label>Usuario de Acceso</label><input id="uUser" required placeholder="Ej. manuel.perez" /></div>
+        <div class="field"><label>Correo Electrónico</label><input id="uCorreo" type="email" required placeholder="manuel@royalprestige.com" /></div>
         <div class="field"><label>Celular</label><input id="uCelular" required placeholder="3001234567" /></div>
         <div class="field"><label>Contraseña</label><input id="uPass" type="password" required value="1234" /></div>
         <div class="field">
-          <label>Barrio Base (para OpenStreetMap)</label>
-          <select id="uBarrio">
-            ${state.barrios.map(b => `<option value="${b.idBarrio}">${b.nombreBarrio} (${b.localidadOZona})</option>`).join("")}
+          <label>Nivel en la Compañía</label>
+          <select id="uNivel">
+            ${opcionesCreacion.map(n => `<option value="${n.key}">${n.label}</option>`).join("")}
           </select>
         </div>
-        <div class="field">
-          <label>Rol Inicial</label>
-          <select id="uRol" ${!esPrincipal ? "disabled" : ""}>
-            <option value="EXPERTO">EXPERTO</option>
-            ${esPrincipal ? `<option value="DISTRIBUIDOR">DISTRIBUIDOR</option>` : ""}
-          </select>
-        </div>
-        <div class="field">
-          <label>Rango</label>
-          <select id="uRango">
-            ${[...RANGOS_EXPERTO, ...(esPrincipal ? RANGOS_DISTRIBUIDOR : [])].map(r => `<option value="${r}">${r}</option>`).join("")}
-          </select>
-        </div>
+        ${renderOsmPickerHtml("uOsm", "Dirección Nativa / Base del Emprendedor")}
         <div class="field full">
           <button type="submit" class="btn-primary">Crear Usuario y Asignar a mi Equipo</button>
         </div>
@@ -402,31 +527,29 @@ async function renderVistaAscensos(container) {
 
     ${esPrincipal ? `
       <div class="card">
-        <div class="card-header"><div class="card-title">Panel de Ascensos y Rangos (Solo Distribuidor Principal)</div></div>
+        <div class="card-header"><div class="card-title">Panel de Ascensos y Rangos (Distribuidor Principal)</div></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Nombre</th><th>Rol Actual</th><th>Rango Actual</th><th>Jefe</th><th>Modificar Rol / Rango</th></tr></thead>
+            <thead><tr><th>Integrante</th><th>Nivel Actual</th><th>Responsable</th><th>Ascender o Cambiar Rango</th></tr></thead>
             <tbody>
-              ${equipo.filter(u => !u.esPrincipal).map(u => `
-                <tr>
-                  <td><strong>${u.nombreCompleto}</strong> (${u.username})</td>
-                  <td><span class="badge ${u.rol === "DISTRIBUIDOR" ? "badge-gold" : "badge-blue"}">${u.rol}</span></td>
-                  <td>${u.rango}</td>
-                  <td>${u.nombreJefe || "Principal"}</td>
-                  <td>
-                    <div style="display:flex;gap:6px;align-items:center;">
-                      <select id="rol-${u.idUsuario}" style="padding:5px;border-radius:6px;">
-                        <option value="EXPERTO" ${u.rol === "EXPERTO" ? "selected" : ""}>EXPERTO</option>
-                        <option value="DISTRIBUIDOR" ${u.rol === "DISTRIBUIDOR" ? "selected" : ""}>DISTRIBUIDOR</option>
-                      </select>
-                      <select id="rango-${u.idUsuario}" style="padding:5px;border-radius:6px;">
-                        ${[...RANGOS_EXPERTO, ...RANGOS_DISTRIBUIDOR].map(r => `<option value="${r}" ${u.rango === r ? "selected" : ""}>${r}</option>`).join("")}
-                      </select>
-                      <button class="btn-gold" style="padding:6px 10px;font-size:12px;" onclick="guardarAscenso(${u.idUsuario})">Aplicar</button>
-                    </div>
-                  </td>
-                </tr>
-              `).join("")}
+              ${equipo.filter(u => !u.esPrincipal).map(u => {
+                const currentKey = `${u.rol}|${u.rango}`;
+                return `
+                  <tr>
+                    <td><strong>${u.nombreCompleto}</strong> (${u.username})</td>
+                    <td><span class="badge ${u.rol === "DISTRIBUIDOR" ? "badge-gold" : "badge-blue"}">${textoLimpio(u.rango)}</span></td>
+                    <td>${u.nombreJefe || "Principal"}</td>
+                    <td>
+                      <div style="display:flex;gap:8px;align-items:center;">
+                        <select id="nivel-${u.idUsuario}" style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);">
+                          ${NIVELES_CARRERA.map(n => `<option value="${n.key}" ${n.key === currentKey ? "selected" : ""}>${n.label}</option>`).join("")}
+                        </select>
+                        <button class="btn-gold" style="padding:7px 14px;font-size:12px;" onclick="guardarAscenso(${u.idUsuario})">Aplicar</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
             </tbody>
           </table>
         </div>
@@ -434,8 +557,11 @@ async function renderVistaAscensos(container) {
     ` : ""}
   `;
 
+  initOsmPicker("uOsm");
+
   document.getElementById("crearUsuarioForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const [rol, rango] = document.getElementById("uNivel").value.split("|");
     try {
       await apiFetch("/usuarios", {
         method: "POST",
@@ -445,12 +571,16 @@ async function renderVistaAscensos(container) {
           correo: document.getElementById("uCorreo").value,
           celular: document.getElementById("uCelular").value,
           password: document.getElementById("uPass").value,
-          idBarrioBase: Number(document.getElementById("uBarrio").value),
-          rol: document.getElementById("uRol").value,
-          rango: document.getElementById("uRango").value
+          rol,
+          rango,
+          direccionBase: document.getElementById("uOsmDir").value,
+          nombreBarrio: document.getElementById("uOsmBarrio").value,
+          ciudad: document.getElementById("uOsmCiudad").value,
+          latitud: Number(document.getElementById("uOsmLat").value),
+          longitud: Number(document.getElementById("uOsmLon").value)
         })
       });
-      alert("Usuario creado y asignado a tu equipo exitosamente.");
+      alert("Usuario creado y ubicado en el mapa exitosamente.");
       renderVistaAscensos(container);
     } catch (err) {
       alert(err.message);
@@ -459,59 +589,49 @@ async function renderVistaAscensos(container) {
 }
 
 window.guardarAscenso = async (idUsuario) => {
+  const [nuevoRol, nuevoRango] = document.getElementById(`nivel-${idUsuario}`).value.split("|");
   try {
     await apiFetch(`/usuarios/${idUsuario}/ascenso`, {
       method: "PUT",
-      body: JSON.stringify({
-        nuevoRol: document.getElementById(`rol-${idUsuario}`).value,
-        nuevoRango: document.getElementById(`rango-${idUsuario}`).value
-      })
+      body: JSON.stringify({ nuevoRol, nuevoRango })
     });
-    alert("Rol y rango actualizados en la base de datos.");
+    alert("Nivel actualizado correctamente.");
     renderVistaAscensos(document.getElementById("mainContainer"));
   } catch (err) {
     alert(err.message);
   }
 };
 
-// ---- MODAL NUEVA CITA (BLOQUE 4H + OPENSTREETMAP) ----
+// ---- NUEVA CITA CON MISMO SELECTOR OPENSTREETMAP ----
 function openNuevaCitaModal() {
   const hoy = formatDateISO(new Date());
-  openModal("Agendar Demostración (Bloque 4 horas)", `
+  openModal("Agendar Demostración (Bloque de 4 horas)", `
     <form id="formNuevaCita" class="form-grid">
       <div class="field"><label>Fecha</label><input type="date" id="cFecha" value="${hoy}" required /></div>
-      <div class="field"><label>Hora inicio (4h)</label><input type="time" id="cHora" value="14:00" required /></div>
+      <div class="field"><label>Hora de inicio</label><input type="time" id="cHora" value="14:00" required /></div>
       <div class="field">
-        <label>Tipo Demostración</label>
+        <label>Tipo de Demostración</label>
         <select id="cTipo">
-          <option value="PERSONAL">PERSONAL</option>
-          <option value="COMPARTIDA">COMPARTIDA</option>
-          <option value="ENTRENAMIENTO">ENTRENAMIENTO</option>
+          <option value="PERSONAL">Personal</option>
+          <option value="COMPARTIDA">Compartida</option>
+          <option value="ENTRENAMIENTO">Entrenamiento</option>
         </select>
       </div>
-      <div class="field">
-        <label>Barrio (OpenStreetMap)</label>
-        <select id="cBarrio">
-          ${state.barrios.map(b => `<option value="${b.idBarrio}">${b.nombreBarrio} - ${b.localidadOZona}</option>`).join("")}
-        </select>
-      </div>
-      <div class="field"><label>Nombre Prospecto</label><input id="cNombre" required placeholder="Familia González" /></div>
-      <div class="field"><label>Celular Prospecto</label><input id="cCelular" required placeholder="3101234567" /></div>
-      <div class="field full"><label>Dirección Exacta</label><input id="cDir" required placeholder="Calle 127 # 15-30" /></div>
+      <div class="field"><label>Nombre del Prospecto</label><input id="cNombre" required placeholder="Familia González" /></div>
+      <div class="field full"><label>Celular del Prospecto</label><input id="cCelular" required placeholder="3101234567" /></div>
+      ${renderOsmPickerHtml("cOsm", "Dirección del Prospecto en Mapa")}
       <div class="field full"><label>Observaciones del perfil</label><textarea id="cObs" rows="2"></textarea></div>
       <div id="citaAlert" class="field full hidden"></div>
-      <div class="field full"><div id="mapPreview"></div></div>
       <div class="field full">
         <button type="submit" class="btn-primary">
-          ${state.user.rol === "DISTRIBUIDOR" ? "Asignar al Experto más Cercano (OpenStreetMap)" : "Guardar en mi Calendario"}
+          ${state.user.rol === "DISTRIBUIDOR" ? "Asignar al Experto más Cercano" : "Guardar en mi Calendario"}
         </button>
       </div>
     </form>
   `);
 
-  setTimeout(() => initMapPreview(), 150);
+  initOsmPicker("cOsm");
 
-  document.getElementById("cBarrio").addEventListener("change", () => initMapPreview());
   document.getElementById("formNuevaCita").addEventListener("submit", async (e) => {
     e.preventDefault();
     const alertBox = document.getElementById("citaAlert");
@@ -524,10 +644,13 @@ function openNuevaCitaModal() {
           horaCita: document.getElementById("cHora").value,
           duracionHoras: 4,
           tipoDemostracion: document.getElementById("cTipo").value,
-          idBarrioCliente: Number(document.getElementById("cBarrio").value),
           nombreCliente: document.getElementById("cNombre").value,
           celularCliente: document.getElementById("cCelular").value,
-          direccionCliente: document.getElementById("cDir").value,
+          direccionCliente: document.getElementById("cOsmDir").value,
+          nombreBarrioCliente: document.getElementById("cOsmBarrio").value,
+          ciudadCliente: document.getElementById("cOsmCiudad").value,
+          latitudCliente: Number(document.getElementById("cOsmLat").value),
+          longitudCliente: Number(document.getElementById("cOsmLon").value),
           observacionesPerfilCliente: document.getElementById("cObs").value
         })
       });
@@ -544,43 +667,39 @@ function openNuevaCitaModal() {
   });
 }
 
-let leafletMap = null;
-function initMapPreview() {
-  const selId = Number(document.getElementById("cBarrio")?.value);
-  const b = state.barrios.find(x => x.idBarrio === selId) || state.barrios[0];
-  if (!b || typeof L === "undefined") return;
-  const el = document.getElementById("mapPreview");
-  if (!el) return;
-  if (leafletMap) { leafletMap.remove(); leafletMap = null; }
-  leafletMap = L.map("mapPreview").setView([b.latitud, b.longitud], 14);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap"
-  }).addTo(leafletMap);
-  L.marker([b.latitud, b.longitud]).addTo(leafletMap).bindPopup(b.nombreBarrio).openPopup();
-}
-
-// ---- DETALLE DE CITA: ACEPTAR / RECHAZAR / CIERRE CON FIRMA ----
+// ---- DETALLE DE CITA CON TEXTOS LIMPIOS Y COPIAR UBICACIÓN ----
 window.openDetalleCita = (cita) => {
   const esExperto = state.user.rol === "EXPERTO";
-  const km = cita.distanciaAsignacionMetros ? (cita.distanciaAsignacionMetros / 1000).toFixed(1) + " km" : "N/A";
+  const km = cita.distanciaAsignacionMetros ? (cita.distanciaAsignacionMetros / 1000).toFixed(1) + " km" : "No aplica";
+  const lat = cita.datosCliente.latitud || cita.datosCliente.barrio?.latitud || 4.65;
+  const lon = cita.datosCliente.longitud || cita.datosCliente.barrio?.longitud || -74.06;
+  const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+  const copyStr = `${cita.datosCliente.direccion} (${cita.datosCliente.barrio.nombreBarrio}) - ${osmUrl}`;
+
   openModal(`Orden #${cita.numeroOrden} — ${cita.datosCliente.nombreCliente}`, `
     <div class="form-stack">
       <div class="alert-info">
-        <strong>Estado:</strong> ${cita.estadoCita} &nbsp;|&nbsp;
-        <strong>Fecha:</strong> ${cita.fechaCita} ${cita.horaCita.slice(0,5)} (${cita.duracionEstimadaHoras}h)
+        <strong>Estado:</strong> ${textoLimpio(cita.estadoCita)} &nbsp;|&nbsp;
+        <strong>Fecha:</strong> ${cita.fechaCita} ${cita.horaCita.slice(0,5)} (${cita.duracionEstimadaHoras} horas)
       </div>
+      <p><strong>Tipo:</strong> ${textoLimpio(cita.tipoDemostracion)}</p>
       <p><strong>Dirección:</strong> ${cita.datosCliente.direccion} — ${cita.datosCliente.barrio.nombreBarrio}</p>
       <p><strong>Celular:</strong> ${cita.datosCliente.celular} &nbsp;|&nbsp; <strong>Distancia estimada:</strong> ${km}</p>
       <p><strong>Experto asignado:</strong> ${cita.expertoAsignado?.nombreCompleto || "Pendiente"}</p>
       <p><strong>Observaciones:</strong> ${cita.observacionesPerfilCliente || "Ninguna"}</p>
 
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-outline" onclick='copiarTexto(${JSON.stringify(copyStr)}, this)'>Copiar ubicación</button>
+        <a class="btn-outline" style="text-decoration:none;" href="${osmUrl}" target="_blank">Abrir en mapa</a>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
         ${esExperto && cita.estadoCita === "ASIGNADA" ? `
-          <button class="btn-success" onclick="aceptarCita(${cita.numeroOrden})">✔ Aceptar Demostración</button>
-          <button class="btn-danger" onclick="openRechazarCita(${cita.numeroOrden})">✖ Rechazar (Migrar al siguiente)</button>
+          <button class="btn-success" onclick="aceptarCita(${cita.numeroOrden})">Aceptar Demostración</button>
+          <button class="btn-danger" onclick="openRechazarCita(${cita.numeroOrden})">Rechazar y Reasignar</button>
         ` : ""}
         ${(cita.estadoCita === "ASIGNADA" || cita.estadoCita === "ACEPTADA") ? `
-          <button class="btn-gold" onclick="openCierreCita(${cita.numeroOrden})">✍ Registrar Cierre y Firma</button>
+          <button class="btn-gold" onclick="openCierreCita(${cita.numeroOrden})">Registrar Cierre y Firma</button>
           <button class="btn-outline" onclick="cancelarCita(${cita.numeroOrden})">Anular Cita</button>
         ` : ""}
       </div>
@@ -604,13 +723,13 @@ window.cancelarCita = async (numeroOrden) => {
 window.openRechazarCita = (numeroOrden) => {
   openModal(`Rechazar Orden #${numeroOrden}`, `
     <form id="formRechazo" class="form-stack">
-      <p class="muted">Al rechazar, el sistema migrará automáticamente la cita al siguiente experto disponible más cercano según OpenStreetMap.</p>
+      <p class="muted">Al rechazar, el sistema migrará automáticamente la cita al siguiente experto disponible más cercano.</p>
       <div class="field">
         <label>Motivo</label>
         <select id="rMotivo">
           <option value="UBICACION_LEJANA">Ubicación lejana</option>
           <option value="MOTIVOS_PERSONALES">Motivos personales</option>
-          <option value="OTRA">Otra</option>
+          <option value="OTRA">Otro motivo</option>
         </select>
       </div>
       <div class="field"><label>Detalle adicional</label><input id="rDetalle" placeholder="Opcional" /></div>
@@ -640,9 +759,12 @@ window.openCierreCita = (numeroOrden) => {
       <div class="field">
         <label>Código de Resultado</label>
         <select id="ciResultado">
-          <option value="COD_72">COD_72</option><option value="COD_47">COD_47</option>
-          <option value="NP">NP</option><option value="PC">PC</option>
-          <option value="PD">PD</option><option value="CC">CC</option>
+          <option value="COD_72">Código 72</option>
+          <option value="COD_47">Código 47</option>
+          <option value="NP">No presentó (NP)</option>
+          <option value="PC">Por confirmar (PC)</option>
+          <option value="PD">Pendiente (PD)</option>
+          <option value="CC">Cerrada con compra (CC)</option>
         </select>
       </div>
       <div class="field"><label>Referido obtenido</label><input id="ciReferido" placeholder="Nombre del referido" /></div>
@@ -653,7 +775,7 @@ window.openCierreCita = (numeroOrden) => {
         <canvas id="sigCanvas" class="sig-pad" width="580" height="150"></canvas>
         <button type="button" class="btn-outline" style="align-self:flex-end;margin-top:4px;" onclick="limpiarFirma()">Limpiar Firma</button>
       </div>
-      <button type="submit" class="btn-primary">Finalizar y Marcar REALIZADA</button>
+      <button type="submit" class="btn-primary">Finalizar y Marcar Realizada</button>
     </form>
   `);
   initSignaturePad();
