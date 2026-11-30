@@ -845,3 +845,59 @@ function openModal(title, html) {
 function closeModal() {
   document.getElementById("modalOverlay").classList.add("hidden");
 }
+
+
+window.openCambiarPasswordModal = (idUsuario, nombreCompleto) => {
+  openModal(`Cambiar contraseña — ${nombreCompleto}`, `
+    <form id="formCambiarPass" class="form-stack">
+      <p class="muted">Asigna una nueva contraseña para <strong>${nombreCompleto}</strong> (mínimo 4 caracteres).</p>
+      <div class="field">
+        <label>Nueva contraseña</label>
+        <input type="password" id="newPass1" minlength="4" required placeholder="Escribe la nueva contraseña" />
+      </div>
+      <div class="field">
+        <label>Confirmar nueva contraseña</label>
+        <input type="password" id="newPass2" minlength="4" required placeholder="Repite la nueva contraseña" />
+      </div>
+      <div id="passError" class="alert-error hidden"></div>
+      <button type="submit" class="btn-primary">Guardar nueva contraseña</button>
+    </form>
+  `);
+  document.getElementById("formCambiarPass").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const p1 = document.getElementById("newPass1").value;
+    const p2 = document.getElementById("newPass2").value;
+    const err = document.getElementById("passError");
+    err.classList.add("hidden");
+    if (p1 !== p2) {
+      err.textContent = "Las contraseñas no coinciden.";
+      err.classList.remove("hidden");
+      return;
+    }
+    try {
+      await apiFetch(`/usuarios/${idUsuario}/password`, {
+        method: "PUT",
+        body: JSON.stringify({ nuevaPassword: p1 })
+      });
+      closeModal();
+      alert(`Contraseña de ${nombreCompleto} actualizada correctamente.`);
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.classList.remove("hidden");
+    }
+  });
+};
+
+window.eliminarIntegrante = async (idUsuario, nombreCompleto) => {
+  if (!confirm(`¿Seguro que deseas eliminar a ${nombreCompleto} de tu equipo? Sus citas futuras pendientes pasarán a reasignación.`)) {
+    return;
+  }
+  try {
+    await apiFetch(`/usuarios/${idUsuario}`, { method: "DELETE" });
+    state.expertTabs = state.expertTabs.filter(t => t.idUsuario !== idUsuario);
+    alert(`${nombreCompleto} fue eliminado del equipo activo.`);
+    renderActiveView();
+  } catch (err) {
+    alert(err.message);
+  }
+};
