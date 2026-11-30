@@ -4,17 +4,23 @@ import com.royalprestige.agendamiento.dto.CambiarPasswordRequest;
 import com.royalprestige.agendamiento.dto.CambiarRangoAscensoRequest;
 import com.royalprestige.agendamiento.dto.CrearUsuarioRequest;
 import com.royalprestige.agendamiento.model.entity.Barrio;
+import com.royalprestige.agendamiento.model.entity.OrdenCita;
 import com.royalprestige.agendamiento.model.entity.Usuario;
+import com.royalprestige.agendamiento.model.enums.EstadoCita;
 import com.royalprestige.agendamiento.model.enums.RangoUsuario;
 import com.royalprestige.agendamiento.model.enums.RolUsuario;
+import com.royalprestige.agendamiento.repository.OrdenCitaRepository;
 import com.royalprestige.agendamiento.repository.UsuarioRepository;
 import com.royalprestige.agendamiento.service.BarrioService;
 import com.royalprestige.agendamiento.service.HorarioService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -25,16 +31,19 @@ public class UsuarioController {
     private final BarrioService barrioService;
     private final PasswordEncoder passwordEncoder;
     private final HorarioService horarioService;
+    private final OrdenCitaRepository citaRepo;
 
     public UsuarioController(
             UsuarioRepository usuarioRepo,
             BarrioService barrioService,
             PasswordEncoder passwordEncoder,
-            HorarioService horarioService) {
+            HorarioService horarioService,
+            OrdenCitaRepository citaRepo) {
         this.usuarioRepo = usuarioRepo;
         this.barrioService = barrioService;
         this.passwordEncoder = passwordEncoder;
         this.horarioService = horarioService;
+        this.citaRepo = citaRepo;
     }
 
     @GetMapping("/mi-equipo")
@@ -45,11 +54,11 @@ public class UsuarioController {
             throw new SecurityException("Solo los distribuidores pueden ver su equipo.");
         }
         if (Boolean.TRUE.equals(actual.getEsPrincipal())) {
-            return usuarioRepo.findByDistribucionIdDistribucionOrderByRolAscNombreCompletoAsc(
+            return usuarioRepo.findByDistribucionIdDistribucionAndActivoTrueOrderByRolAscNombreCompletoAsc(
                 actual.getDistribucion().getIdDistribucion()
             );
         }
-        return usuarioRepo.findByJefeIdUsuarioOrderByNombreCompletoAsc(actual.getIdUsuario());
+        return usuarioRepo.findByJefeIdUsuarioAndActivoTrueOrderByNombreCompletoAsc(actual.getIdUsuario());
     }
 
     @PostMapping
@@ -118,7 +127,7 @@ public class UsuarioController {
     }
 
     @PutMapping("/{idUsuario}/password")
-    public java.util.Map<String, String> cambiarPassword(
+    public Map<String, String> cambiarPassword(
             @PathVariable Integer idUsuario,
             @Valid @RequestBody CambiarPasswordRequest req,
             Authentication auth) {
@@ -139,6 +148,51 @@ public class UsuarioController {
 
         objetivo.setPasswordHash(passwordEncoder.encode(req.nuevaPassword().trim()));
         usuarioRepo.save(objetivo);
-        return java.util.Map.of("mensaje", "Contraseña actualizada correctamente.");
+        return Map.of("mensaje", "Contraseña actualizada correctamente.");
+    }
+
+    @DeleteMapping("/{idUsuario}")
+    @Transactional
+    public Map<String, String> eliminarUsuario(
+            @PathVariable Integer idUsuario,
+            Authentication auth) {
+        Usuario solicitante = usuarioRepo.findById((Integer) auth.getPrincipal())
+            .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
+        Usuario objetivo = usuarioRepo.findById(idUsuario)
+            .orElseThrow(() -> new IllegalArgumentException("Usuario a eliminar no encontrado"));
+
+        if (solicitante.getRol() != RolUsuario.DISTRIBUIDOR) {
+            throw new SecurityException("Solo los distribuidores pueden eliminar integrantes.");
+        }
+        if (Boolean.TRUE.equals(objetivo.getEsPrincipal()) || solicitante.getIdUsuario().equals(objetivo.getIdUsuario())) {
+            throw new IllegalStateException("No se puede eliminar al distribuidor principal ni a tu propio usuario.");
+        }
+
+        boolean esPrincipal = Boolean.TRUE.equals(solicitante.getEsPrincipal());
+        boolean esSuJefe = objetivo.getJefe() != null
+            && objetivo.getJefe().getIdUsuario().equals(solicitante.getIdUsuario())
+            && objetivo.getRol() == RolUsuario.EXPERTO;
+
+        if (!esPrincipal && !esSuJefe) {
+            throw new SecurityException("Solo puedes eliminar a los expertos que están a tu cargo.");
+        }
+
+        // Liberar citas futuras asignadas o aceptadas para no perder clientes ni romper historial
+        List<OrdenCita> citasActivas = citaRepo
+            .findByExpertoAsignadoIdUsuarioAndFechaCitaBetweenOrderByFechaCitaAscHoraCitaAsc(
+                objetivo.getIdUsuario(), LocalDate.now(), LocalDate.now().plusYears(2)
+            );
+        for (OrdenCita cita : citasActivas) {
+            if (cita.getEstadoCita() == EstadoCita.ASIGNADA || cita.getEstadoCita() == EstadoCita.ACEPTADA) {
+                horarioService.liberarBloquePorOrden(cita.getNumeroOrden());
+                cita.setExpertoAsignado(null);
+                cita.setEstadoCita(EstadoCita.RECHAZADA_EN_REASIGNACION);
+                citaRepo.save(cita);
+            }
+        }
+
+        objetivo.setActivo(false);
+        usuarioRepo.save(objetivo);
+        return Map.of("mensaje", "Integrante eliminado correctamente del equipo activo.");
     }
 }

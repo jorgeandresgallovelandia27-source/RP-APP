@@ -463,6 +463,7 @@ async function renderVistaEquipo(container) {
                     <button class="btn-primary" style="padding:6px 10px;font-size:12px;" onclick="abrirTabExperto(${e.idUsuario}, '${e.nombreCompleto}')">Ver Horario</button>
                     <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick='copiarTexto(${JSON.stringify(copyStr)}, this)'>Copiar ubicación</button>
                     <button class="btn-gold" style="padding:6px 10px;font-size:12px;" onclick="openCambiarPasswordModal(${e.idUsuario}, '${e.nombreCompleto}')">Cambiar clave</button>
+                    <button class="btn-danger" style="padding:6px 10px;font-size:12px;" onclick="eliminarIntegrante(${e.idUsuario}, '${e.nombreCompleto}')">Eliminar</button>
                   </td>
                 </tr>
               `;
@@ -562,6 +563,7 @@ async function renderVistaAscensos(container) {
                         </select>
                         <button class="btn-gold" style="padding:7px 14px;font-size:12px;" onclick="guardarAscenso(${u.idUsuario})">Aplicar</button>
                         <button class="btn-outline" style="padding:7px 10px;font-size:12px;" onclick="openCambiarPasswordModal(${u.idUsuario}, '${u.nombreCompleto}')">Clave</button>
+                        <button class="btn-danger" style="padding:7px 10px;font-size:12px;" onclick="eliminarIntegrante(${u.idUsuario}, '${u.nombreCompleto}')">Eliminar</button>
                       </div>
                     </td>
                   </tr>
