@@ -1,5 +1,6 @@
 package com.royalprestige.agendamiento.controller;
 
+import com.royalprestige.agendamiento.dto.CambiarPasswordRequest;
 import com.royalprestige.agendamiento.dto.CambiarRangoAscensoRequest;
 import com.royalprestige.agendamiento.dto.CrearUsuarioRequest;
 import com.royalprestige.agendamiento.model.entity.Barrio;
@@ -114,5 +115,30 @@ public class UsuarioController {
         objetivo.setRol(req.nuevoRol());
         objetivo.setRango(req.nuevoRango());
         return usuarioRepo.save(objetivo);
+    }
+
+    @PutMapping("/{idUsuario}/password")
+    public java.util.Map<String, String> cambiarPassword(
+            @PathVariable Integer idUsuario,
+            @Valid @RequestBody CambiarPasswordRequest req,
+            Authentication auth) {
+        Usuario solicitante = usuarioRepo.findById((Integer) auth.getPrincipal())
+            .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
+        Usuario objetivo = usuarioRepo.findById(idUsuario)
+            .orElseThrow(() -> new IllegalArgumentException("Usuario objetivo no encontrado"));
+
+        boolean esMismoUsuario = solicitante.getIdUsuario().equals(objetivo.getIdUsuario());
+        boolean esPrincipal = Boolean.TRUE.equals(solicitante.getEsPrincipal());
+        boolean esSuJefe = solicitante.getRol() == RolUsuario.DISTRIBUIDOR
+            && objetivo.getJefe() != null
+            && objetivo.getJefe().getIdUsuario().equals(solicitante.getIdUsuario());
+
+        if (!esMismoUsuario && !esPrincipal && !esSuJefe) {
+            throw new SecurityException("No tienes permiso para cambiar la contraseña de este usuario.");
+        }
+
+        objetivo.setPasswordHash(passwordEncoder.encode(req.nuevaPassword().trim()));
+        usuarioRepo.save(objetivo);
+        return java.util.Map.of("mensaje", "Contraseña actualizada correctamente.");
     }
 }

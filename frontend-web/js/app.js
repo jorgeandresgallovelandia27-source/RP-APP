@@ -185,6 +185,27 @@ function initOsmPicker(prefix, lat = 4.6533, lon = -74.0836) {
   }, 150);
 }
 
+
+async function asegurarGeocodificacion(prefix) {
+  const latEl = document.getElementById(`${prefix}Lat`);
+  const lonEl = document.getElementById(`${prefix}Lon`);
+  const dir = document.getElementById(`${prefix}Dir`).value.trim();
+  const ciudad = document.getElementById(`${prefix}Ciudad`).value.trim();
+  const lat = parseFloat(latEl.value);
+  const lon = parseFloat(lonEl.value);
+  if (dir && Math.abs(lat - 4.6533) < 0.0001 && Math.abs(lon - (-74.0836)) < 0.0001) {
+    try {
+      const q = encodeURIComponent(`${dir}, ${ciudad}`);
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${q}`);
+      const list = await res.json();
+      if (list && list.length > 0) {
+        latEl.value = parseFloat(list[0].lat).toFixed(8);
+        lonEl.value = parseFloat(list[0].lon).toFixed(8);
+      }
+    } catch {}
+  }
+}
+
 window.buscarDireccionOSM = async (prefix) => {
   const q = document.getElementById(`${prefix}Dir`).value.trim();
   const ciudad = document.getElementById(`${prefix}Ciudad`).value.trim();
@@ -223,18 +244,14 @@ window.buscarDireccionOSM = async (prefix) => {
 
 window.copiarUbicacionPicker = (prefix, btn) => {
   const dir = document.getElementById(`${prefix}Dir`).value.trim();
-  const barrio = document.getElementById(`${prefix}Barrio`).value.trim();
-  const ciudad = document.getElementById(`${prefix}Ciudad`).value.trim();
-  const lat = document.getElementById(`${prefix}Lat`).value;
-  const lon = document.getElementById(`${prefix}Lon`).value;
-  const link = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
-  window.copiarTexto(`${dir} (${barrio}, ${ciudad}) - ${link}`, btn);
+  window.copiarTexto(dir, btn);
 };
 
 // ---- LOGIN Y NAVEGACIÓN ----
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("loginForm").addEventListener("submit", handleLogin);
   document.getElementById("btnLogout").addEventListener("click", logout);
+  document.getElementById("btnMiPassword").addEventListener("click", () => openCambiarPasswordModal(state.user.idUsuario, state.user.nombreCompleto));
   document.getElementById("modalClose").addEventListener("click", closeModal);
   document.getElementById("btnNuevaCitaGlobal").addEventListener("click", openNuevaCitaModal);
   if (state.token && state.user) initApp();
@@ -435,9 +452,7 @@ async function renderVistaEquipo(container) {
           <tbody>
             ${expertos.map(e => {
               const dir = e.direccionBase || e.barrioBase?.nombreBarrio || "-";
-              const lat = e.latitudBase || e.barrioBase?.latitud || 4.65;
-              const lon = e.longitudBase || e.barrioBase?.longitud || -74.06;
-              const copyStr = `${dir} (${e.barrioBase?.nombreBarrio || ""}) - https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+              const copyStr = dir;
               return `
                 <tr>
                   <td><strong>${e.nombreCompleto}</strong></td>
@@ -447,6 +462,7 @@ async function renderVistaEquipo(container) {
                   <td style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button class="btn-primary" style="padding:6px 10px;font-size:12px;" onclick="abrirTabExperto(${e.idUsuario}, '${e.nombreCompleto}')">Ver Horario</button>
                     <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick='copiarTexto(${JSON.stringify(copyStr)}, this)'>Copiar ubicación</button>
+                    <button class="btn-gold" style="padding:6px 10px;font-size:12px;" onclick="openCambiarPasswordModal(${e.idUsuario}, '${e.nombreCompleto}')">Cambiar clave</button>
                   </td>
                 </tr>
               `;
@@ -545,6 +561,7 @@ async function renderVistaAscensos(container) {
                           ${NIVELES_CARRERA.map(n => `<option value="${n.key}" ${n.key === currentKey ? "selected" : ""}>${n.label}</option>`).join("")}
                         </select>
                         <button class="btn-gold" style="padding:7px 14px;font-size:12px;" onclick="guardarAscenso(${u.idUsuario})">Aplicar</button>
+                        <button class="btn-outline" style="padding:7px 10px;font-size:12px;" onclick="openCambiarPasswordModal(${u.idUsuario}, '${u.nombreCompleto}')">Clave</button>
                       </div>
                     </td>
                   </tr>
@@ -561,6 +578,7 @@ async function renderVistaAscensos(container) {
 
   document.getElementById("crearUsuarioForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    await asegurarGeocodificacion("uOsm");
     const [rol, rango] = document.getElementById("uNivel").value.split("|");
     try {
       await apiFetch("/usuarios", {
@@ -634,6 +652,7 @@ function openNuevaCitaModal() {
 
   document.getElementById("formNuevaCita").addEventListener("submit", async (e) => {
     e.preventDefault();
+    await asegurarGeocodificacion("cOsm");
     const alertBox = document.getElementById("citaAlert");
     alertBox.classList.add("hidden");
     try {
@@ -671,10 +690,13 @@ function openNuevaCitaModal() {
 window.openDetalleCita = (cita) => {
   const esExperto = state.user.rol === "EXPERTO";
   const km = cita.distanciaAsignacionMetros ? (cita.distanciaAsignacionMetros / 1000).toFixed(1) + " km" : "No aplica";
-  const lat = cita.datosCliente.latitud || cita.datosCliente.barrio?.latitud || 4.65;
-  const lon = cita.datosCliente.longitud || cita.datosCliente.barrio?.longitud || -74.06;
-  const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
-  const copyStr = `${cita.datosCliente.direccion} (${cita.datosCliente.barrio.nombreBarrio}) - ${osmUrl}`;
+  const lat = cita.datosCliente.latitud || cita.datosCliente.barrio?.latitud;
+  const lon = cita.datosCliente.longitud || cita.datosCliente.barrio?.longitud;
+  const esDefault = !lat || !lon || (Math.abs(lat - 4.6533) < 0.0001 && Math.abs(lon - (-74.0836)) < 0.0001);
+  const osmUrl = esDefault
+    ? `https://www.openstreetmap.org/search?query=${encodeURIComponent(cita.datosCliente.direccion + ", " + (cita.datosCliente.barrio?.ciudad || "Bogotá"))}`
+    : `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
+  const copyStr = cita.datosCliente.direccion;
 
   openModal(`Orden #${cita.numeroOrden} — ${cita.datosCliente.nombreCliente}`, `
     <div class="form-stack">
