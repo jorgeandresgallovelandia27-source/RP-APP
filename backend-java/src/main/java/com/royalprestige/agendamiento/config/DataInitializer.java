@@ -40,76 +40,85 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (usuarioRepo.count() > 0) return;
+        Distribucion dist = distribucionRepo.findAll().stream().findFirst().orElseGet(() -> {
+            Distribucion d = new Distribucion();
+            d.setNombreDistribucion("Royal Prestige Bogotá Elite");
+            d.setDireccionOficina("Calle 100 # 15-20, Bogotá");
+            d.setTelefonoContacto("3001234567");
+            d.setCorreoContacto("contacto@royalprestige.com");
+            return distribucionRepo.save(d);
+        });
 
-        Distribucion dist = new Distribucion();
-        dist.setNombreDistribucion("Royal Prestige Bogotá Elite");
-        dist.setDireccionOficina("Calle 100 # 15-20, Bogotá");
-        dist.setTelefonoContacto("3001234567");
-        dist.setCorreoContacto("contacto@royalprestige.com");
-        dist = distribucionRepo.save(dist);
+        Barrio chapinero = obtenerOCrearBarrio("Chapinero", "Bogotá", "Chapinero", "4.64862000", "-74.06283000");
+        Barrio cedritos = obtenerOCrearBarrio("Cedritos", "Bogotá", "Usaquén", "4.72444000", "-74.03583000");
+        Barrio salitre = obtenerOCrearBarrio("Salitre", "Bogotá", "Teusaquillo", "4.65805000", "-74.10416000");
+        Barrio usaquen = obtenerOCrearBarrio("Santa Bárbara", "Bogotá", "Usaquén", "4.70222000", "-74.04194000");
+        Barrio suba = obtenerOCrearBarrio("Colina Campestre", "Bogotá", "Suba", "4.73277000", "-74.06527000");
 
-        Barrio chapinero = crearBarrio("Chapinero", "Bogotá", "Chapinero", "4.64862000", "-74.06283000");
-        Barrio cedritos = crearBarrio("Cedritos", "Bogotá", "Usaquén", "4.72444000", "-74.03583000");
-        Barrio salitre = crearBarrio("Salitre", "Bogotá", "Teusaquillo", "4.65805000", "-74.10416000");
-        Barrio usaquen = crearBarrio("Santa Bárbara", "Bogotá", "Usaquén", "4.70222000", "-74.04194000");
-        Barrio suba = crearBarrio("Colina Campestre", "Bogotá", "Suba", "4.73277000", "-74.06527000");
+        Distribucion finalDist = dist;
+        Usuario admin = usuarioRepo.findByUsernameIgnoreCase("administrador").orElseGet(() -> {
+            Usuario a = new Usuario();
+            a.setDistribucion(finalDist);
+            a.setNombreCompleto("Administrador Principal");
+            a.setUsername("administrador");
+            a.setCorreo("administrador@royalprestige.com");
+            a.setCelular("3000000001");
+            a.setPasswordHash(passwordEncoder.encode("1234"));
+            a.setRol(RolUsuario.DISTRIBUIDOR);
+            a.setRango(RangoUsuario.ELITE_NETWORK_LEADER);
+            a.setEsPrincipal(true);
+            a.setCodigoUsuario("DIST-001");
+            a.setBarrioBase(chapinero);
+            a.setDireccionBase("Calle 100 # 15-20, Bogotá");
+            a.setLatitudBase(chapinero.getLatitud());
+            a.setLongitudBase(chapinero.getLongitud());
+            return usuarioRepo.save(a);
+        });
 
-        Usuario admin = new Usuario();
-        admin.setDistribucion(dist);
-        admin.setNombreCompleto("Administrador Principal");
-        admin.setUsername("administrador");
-        admin.setCorreo("administrador@royalprestige.com");
-        admin.setCelular("3000000001");
-        admin.setPasswordHash(passwordEncoder.encode("1234"));
-        admin.setRol(RolUsuario.DISTRIBUIDOR);
-        admin.setRango(RangoUsuario.ELITE_NETWORK_LEADER);
-        admin.setEsPrincipal(true);
-        admin.setCodigoUsuario("DIST-001");
-        admin.setBarrioBase(chapinero);
-        admin.setDireccionBase("Calle 100 # 15-20, Bogotá");
-        admin.setLatitudBase(chapinero.getLatitud());
-        admin.setLongitudBase(chapinero.getLongitud());
-        admin = usuarioRepo.save(admin);
+        Usuario andres = crearExpertoSiNoExiste(dist, admin, chapinero, "Carrera 13 # 63-20, Bogotá", "Andrés Gallo", "andres.gallo", "andres.gallo@royalprestige.com", "3001112233", "EXP-301");
+        Usuario johan = crearExpertoSiNoExiste(dist, admin, cedritos, "Calle 140 # 12-30, Bogotá", "Johan Galeano", "johan.galeano", "johan.galeano@royalprestige.com", "3004445566", "EXP-302");
+        crearExpertoSiNoExiste(dist, admin, salitre, "Avenida Esperanza # 50-10, Bogotá", "Diego Rico", "diego.rico", "diego.rico@royalprestige.com", "3007778899", "EXP-303");
 
-        Usuario carlos = crearExperto(dist, admin, chapinero, "Carrera 13 # 63-20", "Carlos Mendoza", "carlos", "carlos@royalprestige.com", "3001112233", "EXP-205");
-        Usuario manuel = crearExperto(dist, admin, cedritos, "Calle 140 # 12-30", "Manuel Torres", "manuel", "manuel@royalprestige.com", "3004445566", "EXP-206");
-        crearExperto(dist, admin, salitre, "Avenida Esperanza # 50-10", "Laura Gómez", "laura", "laura@royalprestige.com", "3007778899", "EXP-207");
-
-        crearCitaDemo(admin, carlos, usaquen, "Familia Rojas", "Carrera 15 # 118-40", LocalDate.now(), LocalTime.of(10, 0), TipoDemostracion.PERSONAL, EstadoCita.ACEPTADA);
-        crearCitaDemo(admin, manuel, suba, "Familia Castro", "Calle 138 # 58-20", LocalDate.now().plusDays(1), LocalTime.of(15, 0), TipoDemostracion.COMPARTIDA, EstadoCita.ASIGNADA);
+        if (citaRepo.count() == 0) {
+            crearCitaDemo(admin, andres, usaquen, "Familia Rojas", "Carrera 15 # 118-40", LocalDate.now(), LocalTime.of(10, 0), TipoDemostracion.PERSONAL, EstadoCita.ACEPTADA);
+            crearCitaDemo(admin, johan, suba, "Familia Castro", "Calle 138 # 58-20", LocalDate.now().plusDays(1), LocalTime.of(15, 0), TipoDemostracion.COMPARTIDA, EstadoCita.ASIGNADA);
+        }
     }
 
-    private Barrio crearBarrio(String nombre, String ciudad, String zona, String lat, String lon) {
-        Barrio b = new Barrio();
-        b.setNombreBarrio(nombre);
-        b.setCiudad(ciudad);
-        b.setLocalidadOZona(zona);
-        b.setLatitud(new BigDecimal(lat));
-        b.setLongitud(new BigDecimal(lon));
-        return barrioRepo.save(b);
+    private Barrio obtenerOCrearBarrio(String nombre, String ciudad, String zona, String lat, String lon) {
+        return barrioRepo.findFirstByNombreBarrioIgnoreCaseAndCiudadIgnoreCase(nombre, ciudad).orElseGet(() -> {
+            Barrio b = new Barrio();
+            b.setNombreBarrio(nombre);
+            b.setCiudad(ciudad);
+            b.setLocalidadOZona(zona);
+            b.setLatitud(new BigDecimal(lat));
+            b.setLongitud(new BigDecimal(lon));
+            return barrioRepo.save(b);
+        });
     }
 
-    private Usuario crearExperto(Distribucion dist, Usuario jefe, Barrio barrio, String dirBase, String nombre, String user, String correo, String cel, String cod) {
-        Usuario u = new Usuario();
-        u.setDistribucion(dist);
-        u.setJefe(jefe);
-        u.setBarrioBase(barrio);
-        u.setDireccionBase(dirBase);
-        u.setLatitudBase(barrio.getLatitud());
-        u.setLongitudBase(barrio.getLongitud());
-        u.setNombreCompleto(nombre);
-        u.setUsername(user);
-        u.setCorreo(correo);
-        u.setCelular(cel);
-        u.setPasswordHash(passwordEncoder.encode("1234"));
-        u.setRol(RolUsuario.EXPERTO);
-        u.setRango(RangoUsuario.EXPERTO);
-        u.setEsPrincipal(false);
-        u.setCodigoUsuario(cod);
-        u = usuarioRepo.save(u);
-        horarioService.obtenerOCrearHorario(u);
-        return u;
+    private Usuario crearExpertoSiNoExiste(Distribucion dist, Usuario jefe, Barrio barrio, String dirBase, String nombre, String user, String correo, String cel, String cod) {
+        return usuarioRepo.findByUsernameIgnoreCase(user).orElseGet(() -> {
+            Usuario u = new Usuario();
+            u.setDistribucion(dist);
+            u.setJefe(jefe);
+            u.setBarrioBase(barrio);
+            u.setDireccionBase(dirBase);
+            u.setLatitudBase(barrio.getLatitud());
+            u.setLongitudBase(barrio.getLongitud());
+            u.setNombreCompleto(nombre);
+            u.setUsername(user);
+            u.setCorreo(correo);
+            u.setCelular(cel);
+            u.setPasswordHash(passwordEncoder.encode("1234"));
+            u.setRol(RolUsuario.EXPERTO);
+            u.setRango(RangoUsuario.EXPERTO);
+            u.setEsPrincipal(false);
+            u.setCodigoUsuario(cod);
+            u = usuarioRepo.save(u);
+            horarioService.obtenerOCrearHorario(u);
+            return u;
+        });
     }
 
     private void crearCitaDemo(Usuario dist, Usuario experto, Barrio barrio, String nomCliente, String dir, LocalDate fecha, LocalTime hora, TipoDemostracion tipo, EstadoCita estado) {
